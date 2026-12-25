@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "itk-naukri-mcp"
+version = "0.1.0"
+description = "ITKannadigaru's local-first AI career assistant"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "mcp>=1.12,<2",
+  "sqlalchemy>=2.0,<3",
+  "pydantic>=2.10,<3",
+  "pypdf>=5,<7",
+  "python-docx>=1.1,<2",
+  "reportlab>=4,<5",
+  "streamlit>=1.40,<2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10"]
+
+[project.scripts]
+itk-naukri-mcp = "itk_naukri_mcp.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/itk_naukri_mcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

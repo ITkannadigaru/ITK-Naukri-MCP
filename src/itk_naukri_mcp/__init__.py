@@ -1,0 +1,1 @@
+"""ITKannadigaru Naukri MCP."""
