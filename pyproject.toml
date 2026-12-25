@@ -22,6 +22,7 @@ dev = ["pytest>=8,<10"]
 
 [project.scripts]
 itk-naukri-mcp = "itk_naukri_mcp.server:main"
+itk-naukri-digest = "itk_naukri_mcp.digest:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/itk_naukri_mcp"]

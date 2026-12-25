@@ -5,6 +5,8 @@ import streamlit as st
 
 from itk_naukri_mcp.db import make_session_factory
 from itk_naukri_mcp.documents import to_docx, to_pdf
+from itk_naukri_mcp.digest import build_digest
+from itk_naukri_mcp.resume_intelligence import ResumeIntelligence
 from itk_naukri_mcp.service import CareerService, STATUSES
 
 st.set_page_config(page_title="ITKannadigaru Naukri MCP", page_icon="💼", layout="wide")
@@ -16,6 +18,7 @@ def get_service():
 
 
 svc = get_service()
+intelligence = ResumeIntelligence(svc)
 st.title("ITKannadigaru Naukri MCP")
 st.caption("Your AI Career Assistant. Find Better Jobs. Apply Smarter.")
 st.info("Local-first preview: import jobs yourself. No platform login, live search, or automatic submission is provided.")
@@ -25,7 +28,7 @@ selection = st.sidebar.selectbox("Candidate profile", ["Select a profile"] + lis
 profile_id = choices.get(selection)
 section = st.sidebar.radio("Workspace", [
     "Overview", "Candidate Profiles", "Connected Accounts", "Resume Studio", "Job Search",
-    "Recommended Jobs", "Application Assistant", "Application Tracker", "Security and Privacy",
+    "Recommended Jobs", "Application Assistant", "Application Tracker", "Daily Digest", "Security and Privacy",
 ])
 
 
@@ -116,9 +119,35 @@ elif section == "Resume Studio":
         options = {f"{r['name']} · {r['id'][:8]}": r["id"] for r in resumes}
         rid = options[st.selectbox("Resume", list(options))]
         text = svc.get_resume(profile_id, rid)["text"]
-        st.text_area("Extracted text (check for parsing errors)", text, height=300, disabled=True)
-        st.download_button("Download DOCX", to_docx(text), file_name="resume.docx")
-        st.download_button("Download PDF", to_pdf(text), file_name="resume.pdf")
+        st.text_area("Original master text (check for parsing errors)", text, height=200, disabled=True)
+        st.caption("Drafts add only relevant self-reported skills. Review every claim; no rewriting is automated.")
+        if st.button("Generate optimized draft"):
+            st.json(intelligence.generate(profile_id, rid))
+        jobs = svc.list_jobs(profile_id)
+        if jobs:
+            job_options = {f"{j['title']} · {j['company']} · {j['id'][:8]}": j["id"] for j in jobs}
+            target = job_options[st.selectbox("Job for tailored draft", list(job_options))]
+            if st.button("Generate job-specific draft"):
+                st.json(intelligence.generate(profile_id, rid, target))
+        history = intelligence.history(profile_id, rid)
+        active = intelligence.active(profile_id)
+        st.caption(f"Active resume: version {active['version']} · {active['resume_id'][:8]}")
+        version_options = {f"Version {v['version']} · {v['kind']} · {v['id'][:8]}": v for v in history}
+        selected = version_options[st.selectbox("Version to review", list(version_options))]
+        st.text_area("Version text", selected["text"], height=200, disabled=True)
+        st.json({k: selected[k] for k in ("created_at", "changes", "keywords", "reason")})
+        st.json(intelligence.readiness(profile_id, rid, selected["id"]))
+        with st.expander("Keyword intelligence"):
+            st.json(intelligence.keywords(profile_id, rid))
+        if len(history) > 1:
+            other = version_options[st.selectbox("Compare against", list(version_options))]
+            st.code(intelligence.compare(profile_id, other["id"], selected["id"])["diff"] or "No differences")
+        approve = st.checkbox("I reviewed this version and want it to become active.")
+        if st.button("Activate selected version", disabled=not approve):
+            intelligence.activate(profile_id, selected["id"])
+            st.rerun()
+        st.download_button("Download DOCX", to_docx(selected["text"]), file_name="resume.docx")
+        st.download_button("Download PDF", to_pdf(selected["text"]), file_name="resume.pdf")
 elif section == "Job Search":
     st.caption("Add jobs from permitted exports, links, or descriptions. No website is queried.")
     with st.form("add-job"):
@@ -182,6 +211,23 @@ elif section == "Application Tracker":
                     st.rerun()
                 except ValueError as exc:
                     show_error(exc)
+elif section == "Daily Digest":
+    st.caption("Prepare an email file for review. It contains sensitive resume attachments and is not sent automatically.")
+    if svc.list_resumes(profile_id):
+        sender = st.text_input("From email address")
+        recipient = st.text_input("Recipient email address")
+        if st.button("Prepare email for download"):
+            st.session_state.pop(f"digest_{profile_id}", None)
+            try:
+                message = build_digest(svc, profile_id, sender, recipient)
+                st.session_state[f"digest_{profile_id}"] = message.as_bytes()
+            except ValueError as exc:
+                show_error(exc)
+        if f"digest_{profile_id}" in st.session_state:
+            st.download_button("Download email (.eml)", st.session_state[f"digest_{profile_id}"],
+                               file_name="itk-daily-digest.eml", mime="message/rfc822")
+    else:
+        st.write("Import a resume first.")
 elif section == "Security and Privacy":
     st.warning("Only run on a trusted local machine. This preview has no login or multi-user authorization; "
                "all local MCP clients can access all profiles. The database is not encrypted.")

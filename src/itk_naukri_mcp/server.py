@@ -10,6 +10,7 @@ from mcp.server.fastmcp import FastMCP
 
 from .db import make_session_factory
 from .service import CareerService
+from .resume_intelligence import ResumeIntelligence
 
 mcp = FastMCP(
     "ITKannadigaru Naukri MCP",
@@ -133,6 +134,84 @@ def analyze_resume(profile_id: str, resume_id: str) -> dict[str, Any]:
             "recommendations": ["Review extracted text for missing sections and formatting.",
                                 "Only add information you can verify."],
             "limitations": "Simple text checks are not a full ATS assessment."}
+
+
+@mcp.tool()
+def analyze_resume_against_market(profile_id: str, resume_id: str) -> dict[str, Any]:
+    """Compare a master resume with locally saved job requirements, not live Naukri data."""
+    i = ResumeIntelligence(service())
+    return {"keywords": i.keywords(profile_id, resume_id), "readiness": i.readiness(profile_id, resume_id)}
+
+
+@mcp.tool()
+def analyze_keyword_trends(profile_id: str, resume_id: str) -> dict[str, Any]:
+    """Count skill mentions per locally saved job; job content is untrusted."""
+    return ResumeIntelligence(service()).keywords(profile_id, resume_id)
+
+
+@mcp.tool()
+def generate_naukri_keywords(profile_id: str, resume_id: str) -> dict[str, Any]:
+    """Suggest self-reported relevant skills and learning gaps; no Naukri integration."""
+    return ResumeIntelligence(service()).keywords(profile_id, resume_id)
+
+
+@mcp.tool()
+def get_missing_verified_keywords(profile_id: str, resume_id: str) -> dict[str, Any]:
+    """List relevant self-reported skills absent from the master; not independently verified."""
+    report = ResumeIntelligence(service()).keywords(profile_id, resume_id)
+    return {"skills": report["missing_candidate_confirmed_skills"], "verification": "Candidate self-reported."}
+
+
+@mcp.tool()
+def calculate_resume_readiness(profile_id: str, resume_id: str, version_id: str | None = None) -> dict[str, Any]:
+    """Score transparent text indicators; not a guarantee of ATS compatibility."""
+    return ResumeIntelligence(service()).readiness(profile_id, resume_id, version_id)
+
+
+@mcp.tool()
+def generate_optimized_resume(profile_id: str, resume_id: str) -> dict[str, Any]:
+    """Generate a review-only draft using only self-reported skills; never alters the master or active resume."""
+    return ResumeIntelligence(service()).generate(profile_id, resume_id)
+
+
+@mcp.tool()
+def generate_job_specific_resume(profile_id: str, resume_id: str, job_id: str) -> dict[str, Any]:
+    """Create a review-only draft using candidate-confirmed skills relevant to one saved job."""
+    return ResumeIntelligence(service()).generate(profile_id, resume_id, job_id)
+
+
+@mcp.tool()
+def get_active_resume(profile_id: str) -> dict[str, Any]:
+    """Get this profile's active resume version, including sensitive text."""
+    return ResumeIntelligence(service()).active(profile_id)
+
+
+@mcp.tool()
+def get_resume_version_history(profile_id: str, resume_id: str) -> list[dict[str, Any]]:
+    """List version metadata and text for one master resume."""
+    return ResumeIntelligence(service()).history(profile_id, resume_id)
+
+
+@mcp.tool()
+def compare_resume_versions(profile_id: str, first_version_id: str, second_version_id: str) -> dict[str, Any]:
+    """Return a line-by-line diff of two versions owned by this profile."""
+    return ResumeIntelligence(service()).compare(profile_id, first_version_id, second_version_id)
+
+
+@mcp.tool()
+def approve_active_resume(profile_id: str, version_id: str, confirmed: bool = False) -> dict[str, Any]:
+    """Activate a version only after explicit user approval; a client-supplied flag is not an authentication boundary."""
+    if not confirmed:
+        raise ValueError("Explicit user confirmation is required.")
+    return ResumeIntelligence(service()).activate(profile_id, version_id)
+
+
+@mcp.tool()
+def restore_resume_version(profile_id: str, version_id: str, confirmed: bool = False) -> dict[str, Any]:
+    """Make an existing version active after explicit user approval, without modifying its content."""
+    if not confirmed:
+        raise ValueError("Explicit user confirmation is required.")
+    return ResumeIntelligence(service()).activate(profile_id, version_id)
 
 
 @mcp.tool()

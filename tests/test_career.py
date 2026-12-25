@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import os
 import sys
 from io import BytesIO
@@ -106,6 +107,21 @@ def test_real_mcp_stdio(tmp_path):
                 pid = result.structuredContent["id"]
                 job = await client.call_tool("save_job", {"profile_id": pid, "title": "Engineer", "required_skills": ["AWS"]})
                 assert not job.isError
+                resume = await client.call_tool("import_candidate_resume", {
+                    "profile_id": pid, "filename": "cv.docx",
+                    "content_base64": base64.b64encode(docx_bytes()).decode()})
+                assert not resume.isError
+                rid = resume.structuredContent["id"]
+                draft = await client.call_tool("generate_optimized_resume", {"profile_id": pid, "resume_id": rid})
+                assert draft.structuredContent["created"]
+                vid = draft.structuredContent["version"]["id"]
+                denied = await client.call_tool("approve_active_resume", {"profile_id": pid, "version_id": vid})
+                assert denied.isError
+                approved = await client.call_tool("approve_active_resume",
+                                                  {"profile_id": pid, "version_id": vid, "confirmed": True})
+                assert not approved.isError
+                active = await client.call_tool("get_active_resume", {"profile_id": pid})
+                assert active.structuredContent["id"] == vid
                 app = await client.call_tool("prepare_job_application",
                                              {"profile_id": pid, "job_id": job.structuredContent["id"]})
                 assert not app.isError
